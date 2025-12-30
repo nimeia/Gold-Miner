@@ -1,0 +1,1211 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <title>黄金矿工 · Phaser 3</title>
+  <style>
+    html, body { margin:0; padding:0; height:100%; background:#1a0f08; overflow:hidden; font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,"PingFang SC","Microsoft YaHei",sans-serif; }
+    #game { width:100%; height:100%; }
+    #overlay { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; padding:16px; color:#fff7da; background:rgba(26,15,8,0.92); font-size:14px; white-space:pre-wrap; font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono","Courier New",monospace; }
+    #overlay.hidden { display:none; }
+    .nosel { user-select:none; -webkit-user-select:none; }
+  </style>
+</head>
+<body class="nosel">
+  <div id="game"></div>
+  <div id="overlay">Loading…</div>
+
+  <script>
+    (function(){
+      const overlay = document.getElementById('overlay');
+      function show(msg){ overlay.classList.remove('hidden'); overlay.textContent = msg; }
+      function hide(){ overlay.classList.add('hidden'); }
+      window.__GG_OVERLAY__ = { show, hide };
+      window.addEventListener('error', (ev)=>{ show(String(ev.error && (ev.error.stack || ev.error.message) || ev.message || ev)); });
+      window.addEventListener('unhandledrejection', (ev)=>{ show(String(ev.reason && (ev.reason.stack || ev.reason.message) || ev.reason || ev)); });
+
+      const urls = [
+        'https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.min.js',
+        'https://unpkg.com/phaser@3.90.0/dist/phaser.min.js',
+        'https://cdnjs.cloudflare.com/ajax/libs/phaser/3.90.0/phaser.min.js'
+      ];
+
+      let i = 0;
+      function loadNext(){
+        if (i >= urls.length) { show('Phaser 未加载：CDN 不可用或被拦截'); return; }
+        const s = document.createElement('script');
+        s.src = urls[i++];
+        s.async = true;
+        s.onload = ()=>{ try{ window.__GG_START__ && window.__GG_START__(); } catch(e){ show(String(e && (e.stack||e.message) || e)); } };
+        s.onerror = ()=>loadNext();
+        document.head.appendChild(s);
+      }
+
+      show('Loading…');
+      loadNext();
+    })();
+  </script>
+
+  <script>
+    window.__GG_START__ = function(){
+      const overlay = window.__GG_OVERLAY__;
+      if (!window.Phaser) { overlay.show('Phaser 未加载'); return; }
+
+      const PALETTE = {
+        bg0: 0x1a0f08,
+        bg1: 0x2b170d,
+        panel: 0x2b1a10,
+        panel2: 0x3b2415,
+        gold: 0xffc83a,
+        gold2: 0xffb300
+      };
+
+      const LEVEL_DATA = {
+        world: { width: 1000, height: 650 },
+        catalog: {
+          gold_small:  { value: 100, weight: 1.0, radius: 18 },
+          gold_medium: { value: 250, weight: 2.2, radius: 26 },
+          gold_big:    { value: 500, weight: 4.0, radius: 36 },
+          rock_small:  { value: 20,  weight: 3.0, radius: 26 },
+          rock_big:    { value: 0,   weight: 5.0, radius: 40 },
+          diamond:     { value: 600, weight: 1.2, radius: 16 },
+          bag:         { value: 0,   weight: 1.0, radius: 18, isMystery: true }
+        },
+        propsDefault: { bomb: 3, boost: 1, luck: 1 },
+        levels: [
+          { id: 1, timeLimitSec: 60, targetScore: 650, items:[
+            { type:'gold_small', x:0.20, y:0.42 }, { type:'gold_small', x:0.35, y:0.70 },
+            { type:'gold_small', x:0.55, y:0.55 }, { type:'gold_small', x:0.78, y:0.68 },
+            { type:'rock_small', x:0.65, y:0.80 }
+          ]},
+          { id: 2, timeLimitSec: 60, targetScore: 900, items:[
+            { type:'gold_small', x:0.18, y:0.52 }, { type:'gold_medium', x:0.38, y:0.62 },
+            { type:'gold_small', x:0.58, y:0.48 }, { type:'gold_medium', x:0.80, y:0.72 },
+            { type:'rock_small', x:0.52, y:0.78 }, { type:'rock_small', x:0.72, y:0.52 }
+          ]},
+          { id: 3, timeLimitSec: 55, targetScore: 1200, items:[
+            { type:'gold_medium', x:0.22, y:0.60 }, { type:'gold_big', x:0.48, y:0.78 },
+            { type:'gold_small', x:0.62, y:0.52 }, { type:'diamond', x:0.74, y:0.68 },
+            { type:'rock_big', x:0.86, y:0.80 }
+          ]},
+          { id: 4, timeLimitSec: 55, targetScore: 1400, items:[
+            { type:'gold_small', x:0.16, y:0.44 }, { type:'gold_medium', x:0.30, y:0.78 },
+            { type:'gold_big', x:0.55, y:0.70 }, { type:'diamond', x:0.70, y:0.52 },
+            { type:'rock_small', x:0.42, y:0.52 }, { type:'rock_big', x:0.84, y:0.78 }
+          ]},
+          { id: 5, timeLimitSec: 50, targetScore: 1650, items:[
+            { type:'gold_small', x:0.14, y:0.64 }, { type:'gold_medium', x:0.28, y:0.50 },
+            { type:'gold_big', x:0.44, y:0.82 }, { type:'diamond', x:0.66, y:0.62 },
+            { type:'diamond', x:0.78, y:0.46 }, { type:'rock_small', x:0.56, y:0.52 },
+            { type:'rock_big', x:0.86, y:0.82 }
+          ]},
+          { id: 6, timeLimitSec: 50, targetScore: 1900, items:[
+            { type:'gold_medium', x:0.18, y:0.52 }, { type:'gold_big', x:0.40, y:0.72 },
+            { type:'gold_small', x:0.52, y:0.46 }, { type:'diamond', x:0.62, y:0.78 },
+            { type:'bag', x:0.74, y:0.58 }, { type:'rock_small', x:0.30, y:0.86 },
+            { type:'rock_big', x:0.88, y:0.80 }
+          ]}
+        ]
+      };
+
+      function clamp(v,a,b){ return Math.max(a, Math.min(b, v)); }
+      function smoothstep01(x){ const t = clamp(x,0,1); return t*t*(3-2*t); }
+
+      function playBounds(W,H){
+        const gy = H*0.22;
+        return { left: 18, right: W-18, top: gy+20, bottom: H-20 };
+      }
+
+      function itemToPx(item,W,H){
+        const b = playBounds(W,H);
+        return { x: item.x*W, y: Phaser.Math.Linear(b.top, b.bottom, item.y) };
+      }
+
+      function segmentCircleHit(ax,ay,bx,by,cx,cy,r){
+        const abx = bx-ax, aby = by-ay;
+        const acx = cx-ax, acy = cy-ay;
+        const ab2 = abx*abx + aby*aby;
+        if (ab2 <= 1e-6) {
+          const dx = cx-ax, dy = cy-ay;
+          return dx*dx + dy*dy <= r*r;
+        }
+        const t = clamp((acx*abx + acy*aby)/ab2, 0, 1);
+        const px = ax + abx*t;
+        const py = ay + aby*t;
+        const dx = cx-px, dy = cy-py;
+        return dx*dx + dy*dy <= r*r;
+      }
+
+      function mulberry32(seed){
+        let t = seed >>> 0;
+        return function(){
+          t += 0x6D2B79F5;
+          let x = t;
+          x = Math.imul(x ^ (x >>> 15), x | 1);
+          x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+          return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      function validateItems(items,W,H){
+        const b = playBounds(W,H);
+        const gap = 6;
+        const issues = [];
+        for (let i=0;i<items.length;i++){
+          const it = items[i];
+          const meta = LEVEL_DATA.catalog[it.type];
+          if (!meta) { issues.push({code:'UNKNOWN_TYPE', i}); continue; }
+          const p = itemToPx(it,W,H);
+          const r = meta.radius;
+          if (p.x-r<b.left || p.x+r>b.right || p.y-r<b.top || p.y+r>b.bottom) issues.push({code:'OUT_OF_BOUNDS', i});
+        }
+        for (let i=0;i<items.length;i++){
+          const mi = LEVEL_DATA.catalog[items[i].type];
+          if (!mi) continue;
+          const pi = itemToPx(items[i],W,H);
+          for (let j=i+1;j<items.length;j++){
+            const mj = LEVEL_DATA.catalog[items[j].type];
+            if (!mj) continue;
+            const pj = itemToPx(items[j],W,H);
+            const dx = pi.x-pj.x, dy = pi.y-pj.y;
+            const md = mi.radius + mj.radius + gap;
+            if (dx*dx + dy*dy < md*md) issues.push({code:'OVERLAP', i, j});
+          }
+        }
+        return issues;
+      }
+
+      function generateItems(seed,W,H,types){
+        const rnd = mulberry32(seed);
+        const b = playBounds(W,H);
+        const gap = 6;
+        const placed = [];
+        const out = [];
+        const maxAttempts = 2200;
+
+        for (let k=0;k<types.length;k++){
+          const type = types[k];
+          const meta = LEVEL_DATA.catalog[type];
+          if (!meta) continue;
+          const r = meta.radius;
+
+          let ok=false, px=0, py=0;
+          for (let a=0;a<maxAttempts;a++){
+            px = b.left + r + rnd()*((b.right-r)-(b.left+r));
+            py = b.top + r + rnd()*((b.bottom-r)-(b.top+r));
+            ok=true;
+            for (const p of placed){
+              const dx = px-p.x, dy = py-p.y;
+              const md = r + p.r + gap;
+              if (dx*dx + dy*dy < md*md) { ok=false; break; }
+            }
+            if (ok) break;
+          }
+          if (!ok) continue;
+
+          placed.push({x:px,y:py,r});
+          const yNorm = (py - b.top) / (b.bottom - b.top);
+          out.push({ type, x: px/W, y: clamp(yNorm,0,1) });
+        }
+
+        return out;
+      }
+
+      function weightedPick(table){
+        const sum = table.reduce((a,b)=>a+b.w,0);
+        let r = Math.random()*sum;
+        for (const it of table){ r -= it.w; if (r<=0) return it.v; }
+        return table[table.length-1].v;
+      }
+
+      function rollMysteryValue(lucky){
+        if (!lucky) return weightedPick([
+          {v:0,w:2},{v:50,w:18},{v:100,w:26},{v:250,w:22},{v:500,w:16},{v:800,w:10},{v:1200,w:6}
+        ]);
+        return weightedPick([
+          {v:100,w:14},{v:250,w:20},{v:500,w:22},{v:800,w:20},{v:1200,w:14},{v:1600,w:8},{v:2000,w:2}
+        ]);
+      }
+
+      function coverSprite(img, W, H){
+        const iw = img.width, ih = img.height;
+        if (!iw || !ih) { img.setDisplaySize(W,H); return; }
+        const s = Math.max(W/iw, H/ih);
+        img.setScale(s);
+        img.setPosition(W/2, H/2);
+      }
+
+      function buildFallbackTextures(scene){
+        const mk = (key, draw, w=96, h=96)=>{
+          if (scene.textures.exists(key)) return;
+          const g = scene.make.graphics({x:0,y:0,add:false});
+          draw(g,w,h);
+          g.generateTexture(key,w,h);
+          g.destroy();
+        };
+
+        mk('gold_small', (g,w,h)=>{
+          g.fillStyle(0xffd54a,1).fillCircle(w/2,h/2,26);
+          g.lineStyle(6,0xf2b400,1).strokeCircle(w/2,h/2,26);
+          g.fillStyle(0xfff2a6,0.9).fillCircle(w/2-8,h/2-10,10);
+        });
+        mk('gold_medium', (g,w,h)=>{
+          g.fillStyle(0xffc833,1).fillCircle(w/2,h/2,32);
+          g.lineStyle(8,0xe0a800,1).strokeCircle(w/2,h/2,32);
+          g.fillStyle(0xfff0a8,0.9).fillCircle(w/2-10,h/2-12,12);
+        });
+        mk('gold_big', (g,w,h)=>{
+          g.fillStyle(0xffb300,1).fillCircle(w/2,h/2,38);
+          g.lineStyle(10,0xd08f00,1).strokeCircle(w/2,h/2,38);
+          g.fillStyle(0xfff2a6,0.85).fillCircle(w/2-12,h/2-14,14);
+        });
+        mk('rock_small', (g,w,h)=>{
+          g.fillStyle(0x7e8797,1).fillRoundedRect(18,22,60,52,16);
+          g.lineStyle(6,0x4f5663,1).strokeRoundedRect(18,22,60,52,16);
+        });
+        mk('rock_big', (g,w,h)=>{
+          g.fillStyle(0x6f7786,1).fillRoundedRect(10,16,76,66,20);
+          g.lineStyle(8,0x424754,1).strokeRoundedRect(10,16,76,66,20);
+        });
+        mk('diamond', (g,w,h)=>{
+          g.fillStyle(0x6fe7ff,1);
+          g.beginPath();
+          g.moveTo(w/2,14);
+          g.lineTo(78,40);
+          g.lineTo(w/2,82);
+          g.lineTo(18,40);
+          g.closePath();
+          g.fillPath();
+          g.lineStyle(4,0x2aa9c8,1).strokePath();
+        },96,96);
+        mk('bag', (g,w,h)=>{
+          g.fillStyle(0x8b5a2b,1).fillRoundedRect(26,26,44,50,16);
+          g.fillStyle(0x6d4420,1).fillRoundedRect(26,26,44,16,10);
+          g.lineStyle(5,0x4b2c12,1).strokeRoundedRect(26,26,44,50,16);
+        },96,96);
+        mk('miner', (g,w,h)=>{
+          g.fillStyle(0x2a2f3a,1).fillRoundedRect(14,34,68,46,18);
+          g.fillStyle(0xffd1a6,1).fillCircle(48,34,20);
+          g.fillStyle(0x1c2030,1).fillRoundedRect(20,18,56,20,10);
+        },96,96);
+        mk('hook', (g,w,h)=>{
+          g.lineStyle(6,0xf6f0e2,1);
+          g.beginPath();
+          g.moveTo(48,10);
+          g.lineTo(48,28);
+          g.strokePath();
+          g.lineStyle(6,0xc7bda4,1);
+          g.beginPath();
+          g.moveTo(48,28);
+          g.lineTo(34,44);
+          g.lineTo(48,70);
+          g.strokePath();
+          g.beginPath();
+          g.moveTo(48,28);
+          g.lineTo(62,44);
+          g.lineTo(48,70);
+          g.strokePath();
+        },96,96);
+        mk('icon_bomb', (g,w,h)=>{
+          g.fillStyle(0x1b1f2b,1).fillCircle(50,54,22);
+          g.lineStyle(6,0xffb300,1);
+          g.beginPath();
+          g.moveTo(60,34);
+          g.lineTo(74,22);
+          g.strokePath();
+          g.fillStyle(0xffb300,1).fillCircle(76,20,6);
+        },96,96);
+        mk('icon_boost', (g,w,h)=>{
+          g.fillStyle(0x6fe7ff,0.95);
+          g.beginPath();
+          g.moveTo(24,56);
+          g.lineTo(48,24);
+          g.lineTo(48,44);
+          g.lineTo(72,40);
+          g.lineTo(48,72);
+          g.lineTo(48,52);
+          g.closePath();
+          g.fillPath();
+        },96,96);
+        mk('icon_luck', (g,w,h)=>{
+          g.fillStyle(0x45e07a,1);
+          g.fillCircle(38,38,14);
+          g.fillCircle(58,38,14);
+          g.fillCircle(38,58,14);
+          g.fillCircle(58,58,14);
+        },96,96);
+        mk('fx_explosion', (g,w,h)=>{
+          g.fillStyle(0xffc83a,1).fillCircle(48,48,32);
+          g.fillStyle(0xff6a2e,0.9).fillCircle(48,48,22);
+          g.fillStyle(0xfff2c2,0.9).fillCircle(48,48,10);
+        },96,96);
+        mk('fx_spark', (g,w,h)=>{
+          g.fillStyle(0xfff2c2,1).fillCircle(48,48,7);
+        },96,96);
+        mk('rope_tile', (g,w,h)=>{
+          g.fillStyle(0xffdca1,1).fillRect(44,0,8,96);
+          g.fillStyle(0xd8a36a,1).fillRect(44,0,4,96);
+          g.fillStyle(0xfff2c2,0.25).fillRect(48,0,2,96);
+        },96,96);
+        mk('menu_bg', (g,w,h)=>{
+          g.fillStyle(PALETTE.bg0,1).fillRect(0,0,w,h);
+          g.fillStyle(PALETTE.bg1,1).fillRect(0,0,w,h*0.55);
+        },32,32);
+        mk('game_bg', (g,w,h)=>{
+          g.fillStyle(PALETTE.bg0,1).fillRect(0,0,w,h);
+          g.fillStyle(PALETTE.bg1,1).fillRect(0,0,w,h*0.55);
+        },32,32);
+        mk('dirt_tile', (g,w,h)=>{
+          g.fillStyle(0x1a0f08,1).fillRect(0,0,w,h);
+          g.fillStyle(0x25160c,1).fillRect(0,0,w,h);
+          g.fillStyle(0x2f1c10,1).fillRect(0,0,w,h*0.6);
+        },64,64);
+      }
+
+      class BootScene extends Phaser.Scene {
+        constructor(){ super('BootScene'); }
+        preload(){
+          const skin = 'assets/skin/';
+          const files = [
+            ['menu_bg', skin+'menu_bg.png'],
+            ['game_bg', skin+'game_bg.png'],
+            ['dirt_tile', skin+'dirt_tile.png'],
+            ['miner', skin+'miner.png'],
+            ['hook', skin+'hook.png'],
+            ['rope_tile', skin+'rope_tile.png'],
+            ['gold_small', skin+'gold_small.png'],
+            ['gold_medium', skin+'gold_medium.png'],
+            ['gold_big', skin+'gold_big.png'],
+            ['rock_small', skin+'rock_small.png'],
+            ['rock_big', skin+'rock_big.png'],
+            ['diamond', skin+'diamond.png'],
+            ['bag', skin+'bag.png'],
+            ['icon_bomb', skin+'icon_bomb.png'],
+            ['icon_boost', skin+'icon_boost.png'],
+            ['icon_luck', skin+'icon_luck.png'],
+            ['fx_explosion', skin+'fx_explosion.png'],
+            ['fx_spark', skin+'fx_spark.png']
+          ];
+          for (const [k,u] of files) this.load.image(k,u);
+        }
+        create(){
+          buildFallbackTextures(this);
+          overlay.hide();
+          this.scene.start('MenuScene');
+        }
+      }
+
+      class MenuScene extends Phaser.Scene {
+        constructor(){ super('MenuScene'); }
+        create(){
+          const W = this.scale.width;
+          const H = this.scale.height;
+
+          const bg = this.add.image(0,0,'menu_bg').setOrigin(0.5);
+          coverSprite(bg, W, H);
+          bg.setDepth(-20);
+
+          const vignette = this.add.graphics();
+          vignette.fillStyle(0x000000,0.18).fillRect(0,0,W,H);
+          vignette.setDepth(-10);
+
+          const title = this.add.text(W/2, H*0.22, '黄金矿工', {
+            fontSize: Math.round(Math.min(W,H)*0.10)+'px',
+            fontStyle:'900',
+            color:'#fff3b0',
+            stroke:'#4a2b12',
+            strokeThickness: 10
+          }).setOrigin(0.5);
+
+          const btn = this.makeButton(W/2, H*0.58, '开始');
+          const start = ()=>this.scene.start('GameScene', { levelIndex: 0 });
+          btn.on('pointerdown', start);
+          this.input.keyboard.on('keydown-SPACE', start);
+          this.input.keyboard.on('keydown-ENTER', start);
+
+          this.tweens.add({ targets: title, scale: 1.03, duration: 1400, yoyo:true, repeat:-1, ease:'Sine.inOut' });
+        }
+
+        makeButton(cx, cy, label){
+          const W = this.scale.width;
+          const H = this.scale.height;
+          const bw = Math.min(360, W*0.62);
+          const bh = Math.min(78,  H*0.11);
+
+          const c = this.add.container(cx, cy);
+          const g = this.add.graphics();
+          const t = this.add.text(0,0,label,{
+            fontSize: Math.round(Math.min(W,H)*0.052)+'px',
+            fontStyle:'900',
+            color:'#3b2415'
+          }).setOrigin(0.5);
+
+          const draw = (hover, down)=>{
+            g.clear();
+            g.fillStyle(0x000000, 0.30).fillRoundedRect(-bw/2+4, -bh/2+7, bw, bh, 22);
+            const base = down ? PALETTE.gold2 : (hover ? PALETTE.gold : 0xffd24a);
+            g.fillStyle(base, 1).fillRoundedRect(-bw/2, -bh/2, bw, bh, 22);
+            g.fillStyle(0xffffff, 0.18).fillRoundedRect(-bw/2, -bh/2, bw, bh*0.55, 22);
+            g.lineStyle(2, 0x4a2b12, 0.50).strokeRoundedRect(-bw/2, -bh/2, bw, bh, 22);
+          };
+
+          draw(false,false);
+          c.add([g,t]);
+          c.setSize(bw,bh);
+          c.setInteractive(new Phaser.Geom.Rectangle(-bw/2,-bh/2,bw,bh), Phaser.Geom.Rectangle.Contains);
+          c.on('pointerover', ()=>draw(true,false));
+          c.on('pointerout',  ()=>draw(false,false));
+          c.on('pointerdown', ()=>draw(true,true));
+          c.on('pointerup',   ()=>draw(true,false));
+          return c;
+        }
+      }
+
+      class GameScene extends Phaser.Scene {
+        constructor(){
+          super('GameScene');
+          this.levelIndex = 0;
+          this.score = 0;
+          this.targetScore = 0;
+          this.timeLeft = 0;
+          this.timeUp = false;
+
+          this.state = 'swing';
+          this.angleDir = 1;
+          this.angle = 0;
+          this.angleMin = Phaser.Math.DegToRad(-65);
+          this.angleMax = Phaser.Math.DegToRad(65);
+          this.swingSpeed = Phaser.Math.DegToRad(95);
+
+          this.ropeLenMin = 40;
+          this.ropeLenMax = 520;
+          this.ropeLen = 40;
+
+          this.baseExtendSpeed = 640;
+          this.basePullSpeed = 520;
+
+          this.hooked = null;
+          this.pullStartLen = 40;
+
+          this.props = { bomb:0, boost:0, luck:0 };
+          this.boostLeft = 0;
+          this.luckLeft = 0;
+          this.pullBurstLeft = 0;
+
+          this.endCard = null;
+          this.hadInput = false;
+        }
+
+        init(data){ this.levelIndex = (data && typeof data.levelIndex === 'number') ? data.levelIndex : 0; }
+
+        create(){
+          const W = this.scale.width;
+          const H = this.scale.height;
+
+          this.bgLayer = this.add.container(0,0);
+          this.itemsGroup = this.add.group();
+          this.ropeLayer = this.add.container(0,0);
+
+          this.drawBackground();
+
+          this.miner = this.add.image(W/2, (H*0.22)*0.44, 'miner').setOrigin(0.5,0.5);
+          this.hookHead = this.add.image(W/2, this.miner.y+22, 'hook').setOrigin(0.5,0.10);
+
+          this.applyCharacterScale();
+
+          this.createHUD();
+          this.createPropBar();
+          this.createRopePool();
+
+          this.loadLevel(this.levelIndex);
+
+          this.input.keyboard.on('keydown-SPACE', ()=>this.tryRelease());
+          this.input.keyboard.on('keydown-ENTER', ()=>this.tryRelease());
+          this.input.keyboard.on('keydown-ONE', ()=>this.useProp(1));
+          this.input.keyboard.on('keydown-TWO', ()=>this.useProp(2));
+          this.input.keyboard.on('keydown-THREE', ()=>this.useProp(3));
+          this.input.keyboard.on('keydown-NUMPAD_ONE', ()=>this.useProp(1));
+          this.input.keyboard.on('keydown-NUMPAD_TWO', ()=>this.useProp(2));
+          this.input.keyboard.on('keydown-NUMPAD_THREE', ()=>this.useProp(3));
+
+          this.input.on('pointerdown', (p, objs)=>{ if (objs && objs.length) return; this.tryRelease(); });
+
+          this.renderAll();
+
+          this.scale.on('resize', ()=>this.scene.restart({ levelIndex: this.levelIndex }));
+        }
+
+        applyCharacterScale(){
+          const W = this.scale.width;
+          const H = this.scale.height;
+          const targetMinerH = Math.min(W,H)*0.22;
+          const targetHookH = Math.min(W,H)*0.13;
+          if (this.miner.height) this.miner.setScale(targetMinerH / this.miner.height);
+          if (this.hookHead.height) this.hookHead.setScale(targetHookH / this.hookHead.height);
+        }
+
+        update(_, deltaMs){
+          const dt = Math.min(0.05, deltaMs/1000);
+          if (this.endCard) { this.renderHook(); return; }
+
+          if (this.boostLeft > 0) this.boostLeft = Math.max(0, this.boostLeft - dt);
+          if (this.luckLeft > 0) this.luckLeft = Math.max(0, this.luckLeft - dt);
+
+          if (!this.timeUp) {
+            this.timeLeft = Math.max(0, this.timeLeft - dt);
+            if (this.timeLeft <= 0) this.timeUp = true;
+          }
+
+          if (this.state === 'swing') {
+            this.ropeLen = this.ropeLenMin;
+            this.angle += this.angleDir * this.swingSpeed * dt;
+            if (this.angle > this.angleMax) { this.angle = this.angleMax; this.angleDir = -1; }
+            if (this.angle < this.angleMin) { this.angle = this.angleMin; this.angleDir = 1; }
+            if (this.timeUp) { this.finishLevel(); this.renderAll(); return; }
+          }
+
+          if (this.state === 'extend') {
+            const extendMul = (this.boostLeft > 0.01) ? 1.15 : 1.0;
+            this.ropeLen += this.baseExtendSpeed * extendMul * dt;
+
+            const b = playBounds(this.scale.width, this.scale.height);
+            const tip = this.hookTip();
+            const out = (tip.x < b.left || tip.x > b.right || tip.y > b.bottom);
+
+            const hit = this.tryHookCollision();
+            if (hit) this.attachItem(hit);
+            else if (out || this.ropeLen >= this.ropeLenMax) this.beginPull(null);
+          }
+
+          if (this.state === 'pull') {
+            const done = this.tickPull(dt);
+            if (done && this.timeUp && this.state === 'swing') { this.finishLevel(); this.renderAll(); return; }
+          }
+
+          this.updateHUD();
+          this.renderHook();
+          this.tickFx(dt);
+        }
+
+        drawBackground(){
+          const W = this.scale.width;
+          const H = this.scale.height;
+          this.bgLayer.removeAll(true);
+
+          const bg = this.add.image(0,0,'game_bg').setOrigin(0.5);
+          coverSprite(bg, W, H);
+          bg.setDepth(-30);
+          this.bgLayer.add(bg);
+
+          const tileH = Math.max(170, H*0.34);
+          const dirt = this.add.tileSprite(0, H-tileH, W, tileH, 'dirt_tile').setOrigin(0,0);
+          dirt.setAlpha(0.95);
+          dirt.setDepth(-25);
+          this.bgLayer.add(dirt);
+
+          const v = this.add.graphics();
+          v.fillStyle(0x000000,0.16).fillRect(0,0,W,H);
+          v.setDepth(-20);
+          this.bgLayer.add(v);
+        }
+
+        createHUD(){
+          const W = this.scale.width;
+          const pad = 14;
+          const panelW = Math.min(680, W*0.82);
+          const box = this.add.graphics();
+          box.fillStyle(PALETTE.panel,0.78).fillRoundedRect(pad,pad,panelW,86,18);
+          box.lineStyle(2,PALETTE.gold,0.22).strokeRoundedRect(pad,pad,panelW,86,18);
+          box.fillStyle(0xffffff,0.08).fillRoundedRect(pad,pad,panelW,42,18);
+
+          const fontSize = Math.round(Math.min(W,this.scale.height)*0.028);
+          this.txtLevel = this.add.text(pad+18, pad+16, '', { fontSize: fontSize+'px', color:'#fff7da', fontStyle:'900' });
+          this.txtScore = this.add.text(pad+18, pad+48, '', { fontSize: (fontSize-2)+'px', color:'#ffe7a8', fontStyle:'700' });
+          this.txtTime  = this.add.text(pad+panelW-18, pad+34, '', { fontSize: fontSize+'px', color:'#fff2c2', fontStyle:'900' }).setOrigin(1,0.5);
+
+          this.boostBadge = this.add.image(pad+panelW-240, pad+34, 'icon_boost').setScale(0.30).setAlpha(0);
+          this.txtBoost = this.add.text(pad+panelW-215, pad+34, '', { fontSize: Math.round(fontSize*0.82)+'px', color:'#9beeff', fontStyle:'900' }).setOrigin(0,0.5).setAlpha(0);
+
+          this.luckBadge = this.add.image(pad+panelW-150, pad+34, 'icon_luck').setScale(0.30).setAlpha(0);
+          this.txtLuck = this.add.text(pad+panelW-125, pad+34, '', { fontSize: Math.round(fontSize*0.82)+'px', color:'#b6ffd0', fontStyle:'900' }).setOrigin(0,0.5).setAlpha(0);
+        }
+
+        createPropBar(){
+          const W = this.scale.width;
+          const H = this.scale.height;
+          const y = H - Math.min(88, H*0.12);
+          this.propBar = this.add.container(W/2, y);
+
+          const bw = Math.min(560, W*0.88);
+          const bh = Math.min(80,  H*0.12);
+          const bg = this.add.graphics();
+          bg.fillStyle(PALETTE.panel2,0.76).fillRoundedRect(-bw/2,-bh/2,bw,bh,22);
+          bg.lineStyle(2,PALETTE.gold,0.18).strokeRoundedRect(-bw/2,-bh/2,bw,bh,22);
+          bg.fillStyle(0xffffff,0.06).fillRoundedRect(-bw/2,-bh/2,bw,bh*0.55,22);
+          this.propBar.add(bg);
+
+          this.btnBomb  = this.makePropBtn(1, -bw*0.28, 'icon_bomb');
+          this.btnBoost = this.makePropBtn(2, 0,        'icon_boost');
+          this.btnLuck  = this.makePropBtn(3,  bw*0.28, 'icon_luck');
+
+          this.propBar.add([this.btnBomb, this.btnBoost, this.btnLuck]);
+        }
+
+        makePropBtn(slot,x,iconKey){
+          const btn = this.add.container(x,0);
+          const g = this.add.graphics();
+          const iw=58, ih=58;
+
+          const draw=(hover,down)=>{
+            g.clear();
+            g.fillStyle(0x000000,0.26).fillRoundedRect(-iw/2+2,-ih/2+4,iw,ih,16);
+            const base = down ? 0xffb300 : (hover ? 0xffd24a : 0xffc83a);
+            g.fillStyle(base,0.95).fillRoundedRect(-iw/2,-ih/2,iw,ih,16);
+            g.fillStyle(0xffffff,0.16).fillRoundedRect(-iw/2,-ih/2,iw,ih*0.55,16);
+            g.lineStyle(2,0x4a2b12,0.35).strokeRoundedRect(-iw/2,-ih/2,iw,ih,16);
+          };
+
+          draw(false,false);
+
+          const icon = this.add.image(0,0,iconKey);
+          const s = Math.min(iw,ih) * 0.82 / Math.max(icon.width||1, icon.height||1);
+          icon.setScale(s);
+
+          const keyHint = this.add.text(-iw/2+6,-ih/2+4,String(slot),{ fontSize:'14px', color:'#3b2415', fontStyle:'900' });
+          const countText = this.add.text(iw/2-8, ih/2-8, '0', { fontSize:'16px', color:'#3b2415', fontStyle:'900' }).setOrigin(1,1);
+
+          btn.add([g,icon,keyHint,countText]);
+          btn.setSize(iw,ih);
+          btn.setInteractive(new Phaser.Geom.Rectangle(-iw/2,-ih/2,iw,ih), Phaser.Geom.Rectangle.Contains);
+          btn.on('pointerover', ()=>draw(true,false));
+          btn.on('pointerout',  ()=>draw(false,false));
+          btn.on('pointerdown', ()=>draw(true,true));
+          btn.on('pointerup',   ()=>draw(true,false));
+          btn.on('pointerdown', ()=>this.useProp(slot));
+          btn._countText = countText;
+          return btn;
+        }
+
+        refreshPropBar(){
+          this.btnBomb._countText.setText(String(this.props.bomb));
+          this.btnBoost._countText.setText(String(this.props.boost));
+          this.btnLuck._countText.setText(String(this.props.luck));
+        }
+
+        updateHUD(){
+          const levelNo = LEVEL_DATA.levels[this.levelIndex] ? LEVEL_DATA.levels[this.levelIndex].id : (this.levelIndex+1);
+          this.txtLevel.setText('关卡 ' + levelNo);
+          this.txtScore.setText('分数 ' + this.score + ' / ' + this.targetScore);
+          this.txtTime.setText('时间 ' + this.formatTime(this.timeLeft));
+          if (this.timeLeft <= 10) this.txtTime.setColor('#ffb4b4'); else this.txtTime.setColor('#fff2c2');
+
+          if (this.boostLeft > 0.01) {
+            this.boostBadge.setAlpha(0.95);
+            this.txtBoost.setText(Math.ceil(this.boostLeft)+'s').setAlpha(0.95);
+          } else {
+            this.boostBadge.setAlpha(0);
+            this.txtBoost.setAlpha(0);
+          }
+
+          if (this.luckLeft > 0.01) {
+            this.luckBadge.setAlpha(0.95);
+            this.txtLuck.setText(Math.ceil(this.luckLeft)+'s').setAlpha(0.95);
+          } else {
+            this.luckBadge.setAlpha(0);
+            this.txtLuck.setAlpha(0);
+          }
+        }
+
+        formatTime(sec){
+          const s = Math.max(0, Math.floor(sec));
+          const m = Math.floor(s/60);
+          const r = s%60;
+          return String(m).padStart(2,'0') + ':' + String(r).padStart(2,'0');
+        }
+
+        hookAnchor(){
+          return { x: this.scale.width/2, y: this.miner.y + 18*this.miner.scaleY };
+        }
+
+        hookTip(){
+          const a = this.hookAnchor();
+          return { x: a.x + Math.sin(this.angle)*this.ropeLen, y: a.y + Math.cos(this.angle)*this.ropeLen };
+        }
+
+        hookSegments(){
+          const tip = this.hookTip();
+          const dx = Math.sin(this.angle);
+          const dy = Math.cos(this.angle);
+
+          const hookH = this.hookHead.displayHeight || 80;
+          const baseOffset = hookH * 0.10;
+          const prongLen = hookH * 0.32;
+          const spread = Phaser.Math.DegToRad(20);
+
+          const bx = tip.x + dx*baseOffset;
+          const by = tip.y + dy*baseOffset;
+
+          const c = Math.cos(spread);
+          const s = Math.sin(spread);
+
+          const lx = dx*c - dy*s;
+          const ly = dx*s + dy*c;
+          const rx = dx*c + dy*s;
+          const ry = -dx*s + dy*c;
+
+          return [
+            { ax: bx, ay: by, bx: bx + lx*prongLen, by: by + ly*prongLen },
+            { ax: bx, ay: by, bx: bx + rx*prongLen, by: by + ry*prongLen }
+          ];
+        }
+
+        createRopePool(){
+          this.ropeSegs = [];
+          this.ropeMaxSeg = 44;
+          for (let i=0;i<this.ropeMaxSeg;i++){
+            const s = this.add.image(0,0,'rope_tile').setOrigin(0.5,0);
+            s.setVisible(false);
+            this.ropeLayer.add(s);
+            this.ropeSegs.push(s);
+          }
+        }
+
+        renderHook(){
+          const a = this.hookAnchor();
+          const tip = this.hookTip();
+
+          const dx = tip.x - a.x;
+          const dy = tip.y - a.y;
+          const len = Math.sqrt(dx*dx + dy*dy);
+          const step = Math.max(10, (this.ropeSegs[0].displayHeight || 48) * 0.65);
+          const n = clamp(Math.ceil(len/step), 0, this.ropeMaxSeg);
+          const ang = Math.atan2(dy, dx) + Math.PI/2;
+
+          for (let i=0;i<this.ropeMaxSeg;i++){
+            const seg = this.ropeSegs[i];
+            if (i < n) {
+              const t = (i+0.10)/Math.max(1,n);
+              seg.setVisible(true);
+              seg.setRotation(ang);
+              seg.setPosition(Phaser.Math.Linear(a.x, tip.x, t), Phaser.Math.Linear(a.y, tip.y, t));
+              const s = (Math.min(this.scale.width,this.scale.height)*0.08) / Math.max(seg.height||1, 1);
+              seg.setScale(s);
+              seg.setAlpha(0.92);
+            } else {
+              seg.setVisible(false);
+            }
+          }
+
+          this.hookHead.setPosition(tip.x,tip.y);
+          this.hookHead.setRotation(-this.angle);
+
+          if (this.hooked && this.hooked.sprite) {
+            const sp = this.hooked.sprite;
+            if (sp && sp.active && sp.scene) sp.setPosition(tip.x, tip.y + (this.hookHead.displayHeight||80)*0.24);
+          }
+        }
+
+        renderAll(){
+          this.updateHUD();
+          this.renderHook();
+          this.refreshPropBar();
+        }
+
+        tryRelease(){
+          if (this.endCard) return;
+          if (this.timeUp) return;
+          if (this.state !== 'swing') return;
+          this.state = 'extend';
+          this.hadInput = true;
+        }
+
+        tryHookCollision(){
+          const segs = this.hookSegments();
+          const tip = this.hookTip();
+          let best = null;
+          let bestD2 = Infinity;
+
+          for (const sp of this.itemsGroup.getChildren()){
+            if (!sp || !sp.active || !sp.scene) continue;
+            const r = sp.getData('radius') || 18;
+            let hit = false;
+            for (const s of segs){
+              if (segmentCircleHit(s.ax,s.ay,s.bx,s.by, sp.x, sp.y, r)) { hit = true; break; }
+            }
+            if (!hit) continue;
+            const dx = sp.x - tip.x;
+            const dy = sp.y - tip.y;
+            const d2 = dx*dx + dy*dy;
+            if (d2 < bestD2) { bestD2 = d2; best = sp; }
+          }
+
+          return best;
+        }
+
+        attachItem(sprite){
+          this.beginPull({
+            sprite,
+            type: sprite.getData('type'),
+            value: sprite.getData('value'),
+            weight: sprite.getData('weight'),
+            isMystery: !!sprite.getData('isMystery')
+          });
+        }
+
+        beginPull(hooked){
+          this.hooked = hooked;
+          this.state = 'pull';
+          this.pullStartLen = this.ropeLen;
+        }
+
+        tickPull(dt){
+          const hasItem = !!(this.hooked && this.hooked.sprite && this.hooked.sprite.active && this.hooked.sprite.scene);
+          const weight = hasItem ? (this.hooked.weight || 0) : 0;
+
+          let speedMul = 1.0;
+          let weightPenalty = 1 + weight*0.75;
+
+          if (this.boostLeft > 0.01) {
+            speedMul *= 1.35;
+            weightPenalty = 1 + weight*0.45;
+          }
+
+          if (this.pullBurstLeft > 0) {
+            speedMul *= 1.80;
+            this.pullBurstLeft = Math.max(0, this.pullBurstLeft - dt);
+          }
+
+          const denom = Math.max(1e-3, (this.pullStartLen - this.ropeLenMin));
+          const progress = 1 - (this.ropeLen - this.ropeLenMin)/denom;
+          const curve = 0.75 + 0.35*smoothstep01(progress);
+
+          const speed = (this.basePullSpeed * speedMul * curve) / weightPenalty;
+          this.ropeLen -= speed*dt;
+
+          if (this.ropeLen <= this.ropeLenMin) {
+            this.ropeLen = this.ropeLenMin;
+            if (hasItem) this.collectHooked();
+            this.hooked = null;
+            this.state = 'swing';
+            return true;
+          }
+
+          return false;
+        }
+
+        collectHooked(){
+          const info = this.hooked;
+          if (!info || !info.sprite || !info.sprite.active || !info.sprite.scene) return;
+
+          const isRock = String(info.type).startsWith('rock');
+          let v = 0;
+
+          if (info.isMystery) v = rollMysteryValue(this.luckLeft > 0.01);
+          else v = Number(info.value || 0);
+
+          if (this.luckLeft > 0.01 && !isRock && !info.isMystery) v = Math.round(v * 1.2);
+          if (v > 0) this.score += v;
+
+          info.sprite.destroy();
+        }
+
+        spawnExplosion(x,y,scale){
+          if (!this.fxPool) {
+            this.fxPool = [];
+            this.sparkPool = [];
+            for (let i=0;i<10;i++){
+              const e = this.add.image(-999,-999,'fx_explosion').setVisible(false);
+              e.setDepth(5000);
+              this.fxPool.push(e);
+            }
+            for (let i=0;i<24;i++){
+              const s = this.add.image(-999,-999,'fx_spark').setVisible(false);
+              s.setDepth(5001);
+              this.sparkPool.push(s);
+            }
+            this.fxLive = [];
+          }
+
+          let e = this.fxPool.find(o=>!o.visible);
+          if (!e) return;
+          e.setVisible(true);
+          e.setPosition(x,y);
+          e.setAlpha(0.95);
+          e.setScale(scale);
+
+          this.fxLive.push({ kind:'explosion', obj:e, t:0, dur:0.35 });
+
+          const n = 10;
+          for (let i=0;i<n;i++){
+            const sp = this.sparkPool.find(o=>!o.visible);
+            if (!sp) break;
+            const a = (Math.PI*2)*(i/n) + (Math.random()*0.35);
+            const v = 240 + Math.random()*220;
+            sp.setVisible(true);
+            sp.setPosition(x,y);
+            sp.setAlpha(0.95);
+            sp.setScale(0.35 + Math.random()*0.25);
+            this.fxLive.push({ kind:'spark', obj:sp, t:0, dur:0.45, vx:Math.cos(a)*v, vy:Math.sin(a)*v });
+          }
+        }
+
+        tickFx(dt){
+          if (!this.fxLive || !this.fxLive.length) return;
+          for (let i=this.fxLive.length-1;i>=0;i--){
+            const fx = this.fxLive[i];
+            fx.t += dt;
+            const p = clamp(fx.t/fx.dur,0,1);
+            if (fx.kind === 'explosion') {
+              fx.obj.setScale(fx.obj.scaleX*(1 + 0.9*dt*12));
+              fx.obj.setAlpha(0.95*(1-p));
+            } else {
+              fx.obj.x += fx.vx*dt;
+              fx.obj.y += fx.vy*dt;
+              fx.vx *= Math.pow(0.08, dt);
+              fx.vy *= Math.pow(0.08, dt);
+              fx.obj.setAlpha(0.95*(1-p));
+            }
+            if (p >= 1) {
+              fx.obj.setVisible(false);
+              fx.obj.setPosition(-999,-999);
+              this.fxLive.splice(i,1);
+            }
+          }
+        }
+
+        useProp(slot){
+          if (this.endCard) return;
+
+          if (slot === 1) {
+            if (this.props.bomb <= 0) return;
+            if (this.state !== 'extend' && this.state !== 'pull') return;
+
+            this.props.bomb -= 1;
+            this.refreshPropBar();
+
+            const tip = this.hookTip();
+            this.spawnExplosion(tip.x, tip.y, (Math.min(this.scale.width,this.scale.height)*0.0026));
+
+            if (this.hooked && this.hooked.sprite && this.hooked.sprite.active && this.hooked.sprite.scene) {
+              this.hooked.sprite.destroy();
+              this.hooked = null;
+              this.pullBurstLeft = 0.35;
+              if (this.state !== 'pull') this.beginPull(null);
+              return;
+            }
+
+            const blastR = 72;
+            let nearest = null;
+            let bestD2 = blastR*blastR;
+            for (const sp of this.itemsGroup.getChildren()){
+              if (!sp || !sp.active || !sp.scene) continue;
+              const dx = sp.x - tip.x;
+              const dy = sp.y - tip.y;
+              const d2 = dx*dx + dy*dy;
+              if (d2 <= bestD2) { bestD2 = d2; nearest = sp; }
+            }
+
+            if (nearest) nearest.destroy();
+            this.pullBurstLeft = 0.35;
+            if (this.state !== 'pull') this.beginPull(null);
+            return;
+          }
+
+          if (slot === 2) {
+            if (this.props.boost <= 0) return;
+            this.props.boost -= 1;
+            this.refreshPropBar();
+            this.boostLeft = Math.max(this.boostLeft, 12);
+            return;
+          }
+
+          if (slot === 3) {
+            if (this.props.luck <= 0) return;
+            this.props.luck -= 1;
+            this.refreshPropBar();
+            this.luckLeft = Math.max(this.luckLeft, 18);
+            return;
+          }
+        }
+
+        loadLevel(idx){
+          const level = LEVEL_DATA.levels[idx];
+          if (!level) { this.showEndCard(true, '通关啦！', '已完成全部关卡'); return; }
+
+          this.score = 0;
+          this.timeLeft = level.timeLimitSec;
+          this.targetScore = level.targetScore;
+          this.timeUp = false;
+
+          this.state = 'swing';
+          this.ropeLen = this.ropeLenMin;
+          this.hooked = null;
+          this.angle = 0;
+          this.angleDir = 1;
+
+          this.boostLeft = 0;
+          this.luckLeft = 0;
+          this.pullBurstLeft = 0;
+
+          const p = level.propsStart || LEVEL_DATA.propsDefault;
+          this.props = { bomb: Math.max(0, p.bomb||0), boost: Math.max(0, p.boost||0), luck: Math.max(0, p.luck||0) };
+
+          this.itemsGroup.clear(true,true);
+
+          const W = this.scale.width;
+          const H = this.scale.height;
+
+          let items = level.items;
+          const issues = validateItems(items,W,H);
+          if (issues.length) {
+            const types = items.map(it=>it.type);
+            const gen = generateItems(9000 + level.id*131, W, H, types);
+            if (gen.length === types.length) items = gen;
+          }
+
+          const b = playBounds(W,H);
+          for (const it of items){
+            const meta = LEVEL_DATA.catalog[it.type];
+            if (!meta) continue;
+            const px = it.x*W;
+            const py = Phaser.Math.Linear(b.top, b.bottom, it.y);
+
+            const sp = this.add.image(px,py,it.type);
+            const baseR = 40;
+            sp.setScale(meta.radius/baseR);
+
+            sp.setData('type', it.type);
+            sp.setData('value', meta.value);
+            sp.setData('weight', meta.weight);
+            sp.setData('radius', meta.radius);
+            sp.setData('isMystery', !!meta.isMystery);
+
+            sp.setAlpha(it.type === 'diamond' ? 0.95 : 0.98);
+            this.itemsGroup.add(sp);
+          }
+
+          this.renderAll();
+        }
+
+        finishLevel(){
+          const pass = this.score >= this.targetScore;
+          const levelNo = LEVEL_DATA.levels[this.levelIndex] ? LEVEL_DATA.levels[this.levelIndex].id : (this.levelIndex+1);
+          const title = pass ? '过关成功！' : '未达标';
+          const msg = '关卡 ' + levelNo + '\n分数：' + this.score + ' / ' + this.targetScore;
+          this.showEndCard(pass, title, msg);
+        }
+
+        showEndCard(pass, title, msg){
+          if (this.endCard) return;
+          const W = this.scale.width;
+          const H = this.scale.height;
+
+          const c = this.add.container(0,0);
+          const shade = this.add.rectangle(W/2,H/2,W,H,0x000000,0.55);
+
+          const panelW = Math.min(560, W*0.86);
+          const panelH = Math.min(340, H*0.52);
+          const px = (W-panelW)/2;
+          const py = (H-panelH)/2;
+
+          const panel = this.add.graphics();
+          panel.fillStyle(PALETTE.panel,0.92).fillRoundedRect(px,py,panelW,panelH,22);
+          panel.lineStyle(2,PALETTE.gold,0.25).strokeRoundedRect(px,py,panelW,panelH,22);
+          panel.fillStyle(0xffffff,0.08).fillRoundedRect(px,py,panelW,panelH*0.42,22);
+
+          const tt = this.add.text(W/2, py+42, title, {
+            fontSize: Math.round(Math.min(W,H)*0.06)+'px',
+            color: pass ? '#b6ffd0' : '#ffb4b4',
+            fontStyle: '900',
+            stroke:'#4a2b12',
+            strokeThickness: 8
+          }).setOrigin(0.5,0.5);
+
+          const mt = this.add.text(W/2, py+118, msg, {
+            fontSize: Math.round(Math.min(W,H)*0.034)+'px',
+            color:'#fff7da',
+            align:'center',
+            lineSpacing: 10
+          }).setOrigin(0.5,0);
+
+          const btnY = py + panelH - 76;
+          const btnA = this.makeMiniButton(W/2-160, btnY, '菜单');
+          const btnB = this.makeMiniButton(W/2,     btnY, pass ? '下一关' : '重试');
+          const btnC = this.makeMiniButton(W/2+160, btnY, '重开');
+
+          btnA.on('pointerdown', ()=>this.scene.start('MenuScene'));
+          btnB.on('pointerdown', ()=>{
+            if (pass) this.scene.restart({ levelIndex: this.levelIndex + 1 });
+            else this.scene.restart({ levelIndex: this.levelIndex });
+          });
+          btnC.on('pointerdown', ()=>this.scene.start('GameScene', { levelIndex: 0 }));
+
+          c.add([shade, panel, tt, mt, btnA, btnB, btnC]);
+          c.setDepth(9999);
+          this.endCard = c;
+        }
+
+        makeMiniButton(cx, cy, label){
+          const g = this.add.graphics();
+          const bw = 140;
+          const bh = 46;
+          const c = this.add.container(cx,cy);
+          const t = this.add.text(0,0,label,{ fontSize:'18px', fontStyle:'900', color:'#3b2415' }).setOrigin(0.5);
+
+          const draw = (hover, down)=>{
+            g.clear();
+            g.fillStyle(0x000000,0.30).fillRoundedRect(-bw/2+2,-bh/2+4,bw,bh,16);
+            const base = down ? PALETTE.gold2 : (hover ? PALETTE.gold : 0xffd24a);
+            g.fillStyle(base,1).fillRoundedRect(-bw/2,-bh/2,bw,bh,16);
+            g.fillStyle(0xffffff,0.16).fillRoundedRect(-bw/2,-bh/2,bw,bh*0.55,16);
+            g.lineStyle(2,0x4a2b12,0.45).strokeRoundedRect(-bw/2,-bh/2,bw,bh,16);
+          };
+
+          draw(false,false);
+          c.add([g,t]);
+          c.setSize(bw,bh);
+          c.setInteractive(new Phaser.Geom.Rectangle(-bw/2,-bh/2,bw,bh), Phaser.Geom.Rectangle.Contains);
+          c.on('pointerover', ()=>draw(true,false));
+          c.on('pointerout',  ()=>draw(false,false));
+          c.on('pointerdown', ()=>draw(true,true));
+          c.on('pointerup',   ()=>draw(true,false));
+          return c;
+        }
+      }
+
+      const game = new Phaser.Game({
+        type: Phaser.AUTO,
+        parent: 'game',
+        backgroundColor: '#1a0f08',
+        input: {
+          keyboard: {
+            capture: [32,49,50,51,13]
+          }
+        },
+        scale: {
+          mode: Phaser.Scale.FIT,
+          autoCenter: Phaser.Scale.CENTER_BOTH,
+          width: LEVEL_DATA.world.width,
+          height: LEVEL_DATA.world.height
+        },
+        scene: [BootScene, MenuScene, GameScene]
+      });
+
+      try {
+        const issues = validateItems(LEVEL_DATA.levels[0].items, LEVEL_DATA.world.width, LEVEL_DATA.world.height);
+        console.assert(Array.isArray(issues), 'validateItems');
+        console.assert(segmentCircleHit(0,0,10,0,5,2,2) === true, 'segmentCircleHit');
+        console.assert(segmentCircleHit(0,0,10,0,5,10,2) === false, 'segmentCircleHit_miss');
+        const ov = validateItems([
+          {type:'gold_small', x:0.5, y:0.5},
+          {type:'gold_small', x:0.5, y:0.5}
+        ], LEVEL_DATA.world.width, LEVEL_DATA.world.height);
+        console.assert(ov.some(x=>x.code==='OVERLAP'), 'validateItems_overlap');
+      } catch (_) {}
+
+      return game;
+    };
+  </script>
+</body>
+</html>
